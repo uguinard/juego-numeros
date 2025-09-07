@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Burbujas de Voz - Mejorado</title>
+    <style>
+        /* CSS sin cambios... */
+        :root {
+            --bg-color: #4a69bd;
+            --container-bg: #6a89cc;
+            --bubble-color: #f6e58d;
+            --text-color: #222f3e;
+            --danger-color: #e55039;
+            --safe-color: #78e08f;
+            --powerup-color: #a29bfe;
+        }
+        body {
+            font-family: 'Arial', sans-serif;
+            background-color: var(--bg-color);
+            color: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+        #game-container {
+            width: 80vw;
+            max-width: 800px;
+            height: 90vh;
+            background-color: var(--container-bg);
+            border: 10px solid #3c5499;
+            border-radius: 15px;
+            position: relative;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+            overflow: hidden;
+        }
+        .numero {
+            position: absolute;
+            font-weight: bold;
+            color: var(--text-color);
+            background-color: var(--bubble-color);
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            transition: transform 0.3s ease;
+            will-change: transform;
+        }
+        .powerup {
+            background-color: var(--powerup-color);
+            font-size: 2em !important;
+        }
+        .numero.exploding { animation: explode 0.5s forwards; }
+        @keyframes explode {
+            0% { transform: scale(1); opacity: 1; background-color: var(--danger-color); }
+            100% { transform: scale(1.5); opacity: 0; }
+        }
+        .numero.saved {
+            transition: transform 0.5s ease-in-out, opacity 0.5s ease-in-out;
+            transform: scale(0);
+            opacity: 0;
+            background-color: var(--safe-color);
+        }
+        #ui-bar {
+            position: absolute;
+            bottom: 0; width: 100%; padding: 10px;
+            box-sizing: border-box; text-align: center; background-color: rgba(0, 0, 0, 0.2);
+        }
+        #mic-status {
+            padding: 10px 20px; font-size: 18px; border-radius: 50px;
+            background-color: #95a5a6; color: white; display: inline-block;
+            transition: background-color 0.3s;
+        }
+        #mic-status.listening { background-color: var(--safe-color); animation: pulse 2s infinite; }
+        #mic-status.denied { background-color: var(--danger-color); }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(120, 224, 143, 0.7); }
+            70% { box-shadow: 0 0 0 15px rgba(120, 224, 143, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(120, 224, 143, 0); }
+        }
+        #info-bar {
+            position: absolute; top: 10px; width: 100%; display: flex;
+            justify-content: space-around; font-size: 24px; font-weight: bold;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.2);
+        }
+        #start-screen, #game-over-screen {
+            position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+            background-color: rgba(0, 0, 0, 0.8); color: white; display: flex;
+            flex-direction: column; justify-content: center; align-items: center;
+            z-index: 10; padding: 20px; text-align: center;
+        }
+        #start-screen button, #game-over-screen button {
+            padding: 15px 30px; font-size: 20px; margin-top: 20px;
+            background-color: var(--bubble-color); color: var(--text-color);
+            border: none; border-radius: 8px; cursor: pointer;
+        }
+        .difficulty-selector { margin-top: 25px; }
+        .difficulty-selector label { font-size: 18px; margin-right: 10px; }
+        .difficulty-selector select { font-size: 18px; padding: 8px; border-radius: 5px; border: none; }
+        #high-score-display {
+            margin-top: 15px; font-size: 1.1em; color: var(--bubble-color); font-weight: bold;
+        }
+        #freeze-timer-display {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 10em; color: rgba(255, 255, 255, 0.2); display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="info-bar">
+            <div id="score">Puntos: 0</div>
+            <div id="lives">Vidas: 3</div>
+        </div>
+        <div id="freeze-timer-display"></div>
+
+        <div id="start-screen">
+            <h2>Burbujas de Voz</h2>
+            <p>Di los números (o "frío" para el power-up ❄️) antes de que las burbujas exploten.</p>
+            <div class="difficulty-selector">
+                <label for="difficulty-select">Elige un nivel:</label>
+                <select id="difficulty-select">
+                    <option value="facil">Fácil (1-20)</option>
+                    <option value="intermedio" selected>Intermedio (1-100)</option>
+                    <option value="dificil">Difícil (100-999)</option>
+                </select>
+            </div>
+            <div id="high-score-display">Récord: 0</div>
+            <button id="start-button">Empezar a Jugar</button>
+        </div>
+
+        <div id="game-over-screen" style="display: none;">
+            <h2>Juego Terminado</h2>
+            <p id="final-score"></p>
+            <button id="restart-button">Jugar de Nuevo</button>
+        </div>
+
+        <div id="ui-bar">
+            <div id="mic-status">🎤 Esperando</div>
+            <div id="transcript" style="margin-top: 5px; font-style: italic; min-height: 20px;"></div>
+        </div>
+    </div>
+
+<script>
+    // --- CONFIGURACIÓN DEL JUEGO ---
+    const gameContainer = document.getElementById('game-container');
+    const scoreEl = document.getElementById('score'), livesEl = document.getElementById('lives');
+    const micStatusEl = document.getElementById('mic-status'), transcriptEl = document.getElementById('transcript');
+    const startScreen = document.getElementById('start-screen'), gameOverScreen = document.getElementById('game-over-screen');
+    const startButton = document.getElementById('start-button'), restartButton = document.getElementById('restart-button');
+    const finalScoreEl = document.getElementById('final-score'), difficultySelect = document.getElementById('difficulty-select');
+    const highScoreDisplay = document.getElementById('high-score-display');
+    const freezeTimerDisplay = document.getElementById('freeze-timer-display');
+
+    const popSound = new Audio('https://s3.amazonaws.com/freecodecamp/drums/RP4_KICK_1.mp3');
+    const explodeSound = new Audio('https://s3.amazonaws.com/freecodecamp/drums/punchy_kick_1.mp3');
+    const powerupSound = new Audio('https://s3.amazonaws.com/freecodecamp/drums/side_stick_1.mp3');
+    popSound.volume = 0.5;
+
+    let score = 0, lives = 3, gameIsRunning = false;
+    let numbersOnScreen = [], spawnInterval;
+    const difficultySettings = {
+        facil: { min: 1, max: 20 }, intermedio: { min: 1, max: 100 }, dificil: { min: 100, max: 999 }
+    };
+    let currentDifficulty = 'intermedio';
+    const BUBBLE_COLOR = { r: 246, g: 229, b: 141 }, DANGER_COLOR = { r: 229, g: 80, b: 57 };
+    
+    let isFrozen = false, freezeTimeout;
+    const HIGH_SCORES_KEY = 'burbujasDeVozHighScores';
+    let highScores = { facil: 0, intermedio: 0, dificil: 0 };
+    let micPermissionDenied = false; // CAMBIO: Variable para rastrear el estado del permiso
+
+    function loadHighScores() { /* ... sin cambios ... */
+        const storedScores = localStorage.getItem(HIGH_SCORES_KEY);
+        if (storedScores) { highScores = JSON.parse(storedScores); }
+        updateHighScoreDisplay();
+    }
+    function updateHighScoreDisplay() { /* ... sin cambios ... */
+        const selectedDifficulty = difficultySelect.value;
+        highScoreDisplay.textContent = `Récord: ${highScores[selectedDifficulty] || 0}`;
+    }
+    function saveHighScore() { /* ... sin cambios ... */
+        if (score > highScores[currentDifficulty]) {
+            highScores[currentDifficulty] = score;
+            localStorage.setItem(HIGH_SCORES_KEY, JSON.stringify(highScores));
+        }
+    }
+    difficultySelect.addEventListener('change', updateHighScoreDisplay);
+
+    // --- LÓGICA DE VOZ (WEB SPEECH API) ---
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition;
+    if (SpeechRecognition) {
+        recognition = new SpeechRecognition();
+        recognition.lang = 'es-ES'; recognition.continuous = true; recognition.interimResults = true;
+        recognition.onstart = () => { micStatusEl.classList.add('listening'); micStatusEl.textContent = "🎤 Escuchando..."; };
+        recognition.onend = () => {
+            micStatusEl.classList.remove('listening'); micStatusEl.textContent = "🎤 Esperando";
+            // CAMBIO: Solo se reinicia si el juego está activo Y el permiso no ha sido denegado.
+            if (gameIsRunning && !micPermissionDenied) {
+                recognition.start();
+            }
+        };
+        recognition.onresult = (event) => { /* ... sin cambios ... */
+            let finalTranscript = '';
+            for (let i = event.resultIndex; i < event.results.length; ++i) {
+                if (event.results[i].isFinal) { finalTranscript += event.results[i][0].transcript; }
+            }
+            if(finalTranscript) { transcriptEl.textContent = `Dijiste: "${finalTranscript}"`; checkSpokenSequence(finalTranscript); }
+        };
+        
+        // --- CAMBIO: Manejo de errores mejorado ---
+        recognition.onerror = (event) => {
+            if (event.error === 'not-allowed') {
+                micPermissionDenied = true;
+                micStatusEl.classList.add('denied');
+                micStatusEl.textContent = "🎤 Permiso denegado";
+                transcriptEl.textContent = "Recarga la página para volver a dar permiso.";
+                gameOver();
+            } else {
+                console.error("Error de reconocimiento:", event.error);
+            }
+        };
+
+    } else { alert("Tu navegador no soporta el reconocimiento de voz. Por favor, usa Google Chrome o Microsoft Edge."); }
+
+    // --- LÓGICA PRINCIPAL DEL JUEGO (el resto de funciones no tienen cambios) ---
+    function startGame() {
+        score = 0; lives = 3; numbersOnScreen = [];
+        currentDifficulty = difficultySelect.value;
+        micPermissionDenied = false; // Resetea el estado del permiso al iniciar
+        isFrozen = false; clearTimeout(freezeTimeout); freezeTimerDisplay.style.display = 'none';
+        updateUI();
+        startScreen.style.display = 'none'; gameOverScreen.style.display = 'none';
+        gameContainer.querySelectorAll('.numero').forEach(n => n.remove());
+        gameIsRunning = true;
+        if (recognition) { recognition.start(); }
+        spawnInterval = setInterval(spawnNumber, 2000);
+        gameLoop();
+    }
+    function gameOver() {
+        gameIsRunning = false;
+        if (recognition) { recognition.stop(); }
+        clearInterval(spawnInterval);
+        saveHighScore();
+        finalScoreEl.textContent = `Tu puntuación final es: ${score}`;
+        gameOverScreen.style.display = 'flex';
+    }
+    function gameLoop() {
+        if (!gameIsRunning) return;
+        numbersOnScreen.forEach((num, index) => {
+            if (num.saved) return;
+            if (!isFrozen) { num.size += num.growthRate; }
+            const progress = Math.min(1, (num.size - num.startSize) / (num.maxSize - num.startSize));
+            const r = BUBBLE_COLOR.r + (DANGER_COLOR.r - BUBBLE_COLOR.r) * progress;
+            const g = BUBBLE_COLOR.g + (DANGER_COLOR.g - BUBBLE_COLOR.g) * progress;
+            const b = BUBBLE_COLOR.b + (DANGER_COLOR.b - BUBBLE_COLOR.b) * progress;
+            if (num.type !== 'powerup') { num.element.style.backgroundColor = `rgb(${Math.floor(r)}, ${Math.floor(g)}, ${Math.floor(b)})`; }
+            num.element.style.width = `${num.size}px`; num.element.style.height = `${num.size}px`;
+            num.element.style.fontSize = `${num.size / 3}px`;
+            if (num.size >= num.maxSize) { explodeNumber(num, index); }
+        });
+        requestAnimationFrame(gameLoop);
+    }
+    function spawnNumber() {
+        if (!gameIsRunning || numbersOnScreen.length >= 10) return;
+        if (Math.random() < 0.15) { spawnPowerup(); return; }
+        const settings = difficultySettings[currentDifficulty];
+        const value = Math.floor(Math.random() * (settings.max - settings.min + 1)) + settings.min;
+        const element = document.createElement('div');
+        element.classList.add('numero'); element.textContent = value;
+        const startSize = 40;
+        const numObj = {
+            value: value, type: 'number', element: element, size: startSize, startSize: startSize,
+            maxSize: 150 + Math.random() * 50, growthRate: 0.03 + Math.random() * 0.08, saved: false
+        };
+        const gameRect = gameContainer.getBoundingClientRect();
+        numObj.x = Math.random() * (gameRect.width - numObj.maxSize - 20) + 10;
+        numObj.y = Math.random() * (gameRect.height - numObj.maxSize - 100) + 20;
+        element.style.top = `${numObj.y}px`; element.style.left = `${numObj.x}px`;
+        numbersOnScreen.push(numObj); gameContainer.appendChild(element);
+    }
+    function spawnPowerup() {
+        const element = document.createElement('div');
+        element.classList.add('numero', 'powerup'); element.textContent = '❄️';
+        const startSize = 50;
+        const powerupObj = {
+            value: 'frío', type: 'powerup', effect: 'freeze', element: element, size: startSize, startSize: startSize,
+            maxSize: 120, growthRate: 0.05, saved: false
+        };
+        const gameRect = gameContainer.getBoundingClientRect();
+        powerupObj.x = Math.random() * (gameRect.width - 120) + 10;
+        powerupObj.y = Math.random() * (gameRect.height - 220) + 20;
+        element.style.top = `${powerupObj.y}px`; element.style.left = `${powerupObj.x}px`;
+        numbersOnScreen.push(powerupObj); gameContainer.appendChild(element);
+    }
+    function checkSpokenSequence(spokenText) {
+        const cleanedText = normalizeAnswer(spokenText.toLowerCase());
+        numbersOnScreen.forEach(num => {
+            if (num.saved) return;
+            const targetWord = (num.type === 'number') ? normalizeAnswer(numberToWords(num.value)) : num.value;
+            const targetDigit = (num.type === 'number') ? num.value.toString() : '';
+            if (cleanedText.includes(targetWord) || (targetDigit && cleanedText.includes(targetDigit))) {
+                if(num.type === 'powerup' && num.effect === 'freeze') { activateFreeze(); }
+                saveNumber(num);
+                if (num.type === 'powerup') { powerupSound.currentTime = 0; powerupSound.play(); } else { popSound.currentTime = 0; popSound.play(); }
+            }
+        });
+    }
+    function activateFreeze() {
+        clearTimeout(freezeTimeout); isFrozen = true;
+        let timeLeft = 5;
+        freezeTimerDisplay.style.display = 'block'; freezeTimerDisplay.textContent = timeLeft;
+        const timerInterval = setInterval(() => { timeLeft--; freezeTimerDisplay.textContent = timeLeft; }, 1000);
+        freezeTimeout = setTimeout(() => { isFrozen = false; clearInterval(timerInterval); freezeTimerDisplay.style.display = 'none'; }, 5000);
+    }
+    function saveNumber(num) {
+        num.saved = true; score += 10; updateUI();
+        num.element.classList.add('saved');
+        setTimeout(() => { num.element.remove(); numbersOnScreen = numbersOnScreen.filter(n => n !== num); }, 500);
+    }
+    function explodeNumber(num, index) {
+        lives--; updateUI(); explodeSound.currentTime = 0; explodeSound.play();
+        num.element.classList.add('exploding');
+        setTimeout(() => { num.element.remove(); }, 500);
+        numbersOnScreen.splice(index, 1);
+        if (lives <= 0) { gameOver(); }
+    }
+    function updateUI() {
+        scoreEl.textContent = `Puntos: ${score}`;
+        livesEl.textContent = `Vidas: ${lives}`;
+    }
+    function normalizeAnswer(text) { return text.trim().toLowerCase().replace(/á/g, 'a').replace(/é/g, 'e').replace(/í/g, 'i').replace(/ó/g, 'o').replace(/ú/g, 'u'); }
+    function numberToWords(n) { const u=['', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'], e=['diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve'], d=['', '', 'veinte', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'], c=['', 'ciento', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos', 'seiscientos', 'setecientos', 'ochocientos', 'novecientos']; if (n===0) return 'cero'; if (n<10) return u[n]; if (n<20) return e[n-10]; if (n<100) { const dec=Math.floor(n/10), uni=n%10; if (n<30) return uni===0 ? 'veinte' : 'veinti'+u[uni]; return d[dec]+(uni>0 ? ' y '+u[uni] : ''); } if (n<1000) { const cen=Math.floor(n/100), resto=n%100; if (n===100) return 'cien'; return c[cen]+(resto>0 ? ' '+numberToWords(resto) : ''); } return n.toString(); }
+    
+    startButton.addEventListener('click', startGame);
+    restartButton.addEventListener('click', startGame);
+    document.addEventListener('DOMContentLoaded', loadHighScores);
+</script>
+</body>
+</html>
